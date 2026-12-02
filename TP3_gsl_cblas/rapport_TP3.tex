@@ -1,0 +1,115 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{hyperref}
+
+\title{TP3 -- BLAS de bas niveau : \texttt{gsl\_cblas}\\
+\large Comparaison d'implémentations de \texttt{saxpy}, \texttt{dot}, \texttt{matvec} et \texttt{opu}}
+\author{ADDA Josaphat\\ M2 Math\'ematiques et Applications, parcours Calcul Scientifique\\ Universit\'e de Reims Champagne-Ardenne}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Objectif}
+Ce TP consiste à écrire en langage C quatre opérations de l'algèbre linéaire de bas niveau (BLAS niveaux 1 et 2), puis à comparer deux implémentations de chacune~:
+\begin{itemize}
+  \item une version <<~maison~>> écrite avec des boucles (compilée avec \texttt{-ansi -pedantic}) ;
+  \item une version qui appelle la bibliothèque CBLAS de la GNU Scientific Library (\texttt{gsl\_cblas}), activée par l'option de compilation \texttt{-D\_CBLAS\_}.
+\end{itemize}
+On compare aussi l'effet de l'option d'optimisation \texttt{-O3} du compilateur.
+
+\section{Opérations implémentées}
+Les indices $d,f$ (lignes $d_l,f_l$ et colonnes $d_c,f_c$ pour \texttt{matvec}) délimitent la tranche utilisée. Les fonctions CBLAS équivalentes sont indiquées dans le tableau~\ref{tab:blas}.
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{llll}
+\toprule
+Fonction & Opération & Fonction(s) CBLAS & Niveau \\
+\midrule
+\texttt{saxpy} & $z(d{:}f) = \alpha\,x(d{:}f) + y(d{:}f)$ & \texttt{cblas\_dcopy} + \texttt{cblas\_daxpy} & 1 \\
+\texttt{dot}   & $v(d{:}f)^T w(d{:}f)$ & \texttt{cblas\_ddot} & 1 \\
+\texttt{matvec} & $y(d_l{:}f_l) = A(d_l{:}f_l,d_c{:}f_c)\,x(d_c{:}f_c)$ & \texttt{cblas\_dgemv} & 2 \\
+\texttt{opu}   & $R(d{:}f,d{:}f) \mathrel{+}= a\,x(d{:}f)\,y(d{:}f)^T$ & \texttt{cblas\_dger} & 2 \\
+\bottomrule
+\end{tabular}
+\caption{Opérations et fonctions CBLAS correspondantes.}
+\label{tab:blas}
+\end{table}
+
+\paragraph{Organisation du code.}
+Le programme est écrit en compilation séparée~: \texttt{main.c} (validation et chronométrage), \texttt{alloc.c} (allocation de vecteurs et de matrices), \texttt{disp.c} (affichage) et \texttt{myblas.c} (les quatre opérations), avec l'en-tête commun \texttt{inclusions\_communes.h} fourni par l'énoncé. Chaque fonction de \texttt{myblas.c} contient les deux versions, sélectionnées par la directive \texttt{\#ifdef \_CBLAS\_}.
+
+\paragraph{Stockage des matrices.}
+Les matrices sont des \texttt{double **} dont toutes les lignes sont allouées dans un seul bloc contigu. Cette disposition (stockage par lignes) est nécessaire pour appeler \texttt{cblas\_dgemv} et \texttt{cblas\_dger} avec \texttt{CblasRowMajor} et une dimension principale (\emph{leading dimension}) égale au pas entre deux lignes.
+
+\section{Validation}
+Avant les mesures, un test sur des vecteurs de taille 5 compare les résultats aux valeurs calculées à la main~:
+\begin{itemize}
+  \item \texttt{saxpy}~: avec $\alpha=2{,}5$, $x=(1,\dots,5)$ et
+  $y=(10,\dots,10)$ sur la tranche $1{:}3$, le résultat est
+  $(0,\,15,\,17{,}5,\,20,\,0)$ ;
+  \item $x^Ty = 150$ ;
+  \item \texttt{matvec} avec $A=2I$ donne $2x = (2,4,6,8,10)$ ;
+  \item \texttt{opu} avec $x=y=(1,\dots,5)$ sur la tranche $1{:}3$ donne le bloc $\left(\begin{smallmatrix}4&6&8\\6&9&12\\8&12&16\end{smallmatrix}\right)$.
+\end{itemize}
+Ces valeurs sont obtenues dans les configurations testées, ce qui valide le bon fonctionnement de l'ensemble.
+
+\section{Protocole de mesure}
+Les temps sont mesurés avec \texttt{clock()} pour $N=1000$ (vecteurs de $N$ éléments, matrices $N\times N$)~:
+\begin{itemize}
+  \item $10^6$ appels de \texttt{saxpy} ;
+  \item $10^6$ produits scalaires \texttt{dot} ;
+  \item $10^3$ produits matrice-vecteur \texttt{matvec} ;
+  \item $10^3$ mises à jour \texttt{opu}.
+\end{itemize}
+Les trois configurations de compilation sont~:
+\begin{itemize}
+  \item \textbf{Config. 1}~: \texttt{-Wall -ansi -pedantic} (aucune optimisation, version maison) ;
+  \item \textbf{Config. 2}~: \texttt{-Wall -ansi -pedantic -D\_CBLAS\_} (version CBLAS de GSL) ;
+  \item \textbf{Config. 3}~: \texttt{-Wall -ansi -pedantic -O3} (version maison optimisée).
+\end{itemize}
+Les résultats affichés servent à empêcher le compilateur de supprimer les calculs.
+
+\section{Résultats}
+\begin{table}[h!]
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+ & Config. 1 & \multicolumn{2}{c}{Config. 2 (\texttt{-D\_CBLAS\_})} & \multicolumn{1}{c}{Config. 3 (\texttt{-O3})} \\
+Opération & temps (s) & temps (s) & gain & temps (s) \\
+\midrule
+$10^6$ \texttt{saxpy}  & 1,059 & 0,565 & $\times 1{,}9$ & 0,219 \\
+$10^6$ \texttt{dot}    & 1,907 & 0,475 & $\times 4{,}0$ & 0,452 \\
+$10^3$ \texttt{matvec} & 2,013 & 0,509 & $\times 4{,}0$ & 0,504 \\
+$10^3$ \texttt{opu}    & 1,956 & 0,419 & $\times 4{,}7$ & 0,274 \\
+\bottomrule
+\end{tabular}
+\caption{Temps de calcul pour $N=1000$. Le gain est le rapport au temps de la configuration~1.}
+\label{tab:temps}
+\end{table}
+
+Pour la configuration 3, les gains par rapport à la configuration~1 sont de $\times 4{,}8$ (\texttt{saxpy}), $\times 4{,}2$ (\texttt{dot}), $\times 4{,}0$ (\texttt{matvec}) et $\times 7{,}1$ (\texttt{opu}).
+
+\section{Analyse}
+\begin{itemize}
+  \item \textbf{Les deux options accélèrent nettement la version brute.} La configuration~1 est compilée sans optimisation. Les temps y sont 2 à 7 fois plus élevés que dans les deux autres configurations.
+  \item \textbf{\texttt{dot} et \texttt{matvec}~: CBLAS et \texttt{-O3} sont équivalents} (0,475~s contre 0,452~s, et 0,509~s contre 0,504~s). Ces opérations se réduisent à des produits scalaires dans une boucle simple, et la bibliothèque CBLAS de GSL, qui est une implémentation de référence, n'apporte pas ici d'avantage sur une boucle bien compilée.
+  \item \textbf{\texttt{saxpy} et \texttt{opu}~:}
+  \texttt{-O3} est plus rapide que CBLAS
+  (0,219~s contre 0,565~s, et 0,274~s contre 0,419~s). Dans notre version CBLAS, \texttt{saxpy} effectue d'abord une copie (\texttt{cblas\_dcopy}) puis un \texttt{cblas\_daxpy}, soit deux appels et deux parcours des données, alors que la boucle ne fait qu'un seul passage.
+  \item \textbf{Rôle de la mémoire.} Pour $N=1000$, \texttt{matvec} et \texttt{opu} parcourent une matrice de 8~Mo. Ces opérations dépendent donc fortement de la bande passante mémoire, ce qui limite le gain apporté par les optimisations du compilateur.
+\end{itemize}
+
+\section{Conclusion}
+Sur cette machine et pour ces tailles, l'option \texttt{-O3} suffit à obtenir des performances comparables, voire supérieures, à celles de la bibliothèque \texttt{gsl\_cblas}. Cette bibliothèque est une implémentation de référence, non optimisée pour une architecture particulière, contrairement à des bibliothèques comme OpenBLAS ou MKL. L'intérêt de l'interface BLAS est de pouvoir changer d'implémentation sans modifier le code appelant. Une bibliothèque optimisée pourrait alors changer ce classement.
+
+% TODO (facultatif) : ajouter les mesures de la configuration -O3 -D_CBLAS_ et un extrait du profil gprof (compiler avec -pg, lancer ./a.out, puis gprof ./a.out gmon.out > stat.txt).
+
+\end{document}
